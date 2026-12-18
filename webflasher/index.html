@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EMS-ESP Web Flasher</title>
+  <!-- ESP Web Tools is copied into esp-web-tools/ by the workflow (no CDN needed) -->
+  <script type="module" src="esp-web-tools/install-button.js"></script>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1d2330;
+      --muted: #5d6677;
+      --line: #e1e4ea;
+      --accent: #134ba2;
+      --warn-bg: #fff6e0;
+      --warn-line: #f0c36d;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14171d;
+        --card: #1d2129;
+        --text: #e6e9ef;
+        --muted: #9aa3b2;
+        --line: #2e3440;
+        --accent: #6ea2f5;
+        --warn-bg: #2d2615;
+        --warn-line: #7a6127;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 40px 20px 60px; }
+    h1 { font-size: 1.9rem; margin: 0 0 4px; }
+    h2 { font-size: 1.2rem; margin: 0 0 12px; }
+    p { margin: 0 0 12px; }
+    .sub { color: var(--muted); margin-bottom: 28px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 22px 24px;
+      margin-bottom: 20px;
+    }
+    .meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 18px; }
+    .meta dt { color: var(--muted); }
+    .meta dd { margin: 0; font-family: var(--mono); font-size: 0.92rem; }
+    .board { margin-bottom: 8px; }
+    .board + .board { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px; }
+    esp-web-install-button button[slot="activate"] {
+      font: inherit;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 22px;
+      cursor: pointer;
+    }
+    .warn {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-line);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-top: 8px;
+    }
+    ol, ul { margin: 0 0 12px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-bottom: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); font-weight: 500; }
+    td code, p code, li code, pre { font-family: var(--mono); font-size: 0.88rem; }
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin: 0 0 12px;
+    }
+    a { color: var(--accent); }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .error { color: #c62828; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>EMS-ESP Web Flasher</h1>
+  <p class="sub">EMS-ESP direkt aus dem Browser per USB installieren, ohne Python oder PlatformIO.</p>
+
+  <section class="card">
+    <h2>Firmware</h2>
+    <dl class="meta">
+      <dt>EMS-ESP</dt><dd id="version">wird geladen …</dd>
+      <dt>Recovery</dt><dd id="recovery">–</dd>
+      <dt>Commit</dt><dd id="commit">–</dd>
+    </dl>
+    <div id="boards"><p class="muted">Lade Firmware-Informationen …</p></div>
+  </section>
+
+  <section class="card">
+    <h2>So geht's</h2>
+    <ol>
+      <li>Chrome, Edge oder Opera am Desktop verwenden (Web Serial; Firefox und Safari können das nicht).</li>
+      <li>Das Gateway per USB-C anschließen. Das ESP32-S3 meldet sich als <code>USB JTAG/serial debug unit</code> (VID <code>0x303a</code>, PID <code>0x1001</code>), ein Treiber ist nicht nötig.</li>
+      <li><strong>Installieren</strong> klicken und den Port auswählen.</li>
+      <li>Auswählen, ob das Gerät vorher gelöscht werden soll (siehe unten), und bestätigen.</li>
+      <li>Nach dem Flashen startet EMS-ESP neu. Ohne gespeichertes WLAN öffnet es den Access Point <code>ems-esp</code> (Passwort <code>ems-esp-neo</code>), die Oberfläche ist dann unter <code>http://192.168.4.1</code> erreichbar.</li>
+    </ol>
+    <div class="warn">
+      <strong>Gerät löschen?</strong> Ohne Löschen bleiben Einstellungen, WLAN-Zugang und Energiedaten erhalten,
+      nur Bootloader, Partitionstabelle, Recovery und EMS-ESP werden neu geschrieben.
+      Mit Löschen wird der komplette Flash geleert: alle Einstellungen sind dann weg.
+      Bei einem Wechsel von einem anderen Partitionslayout (z.&nbsp;B. älteren Versionen ohne Recovery) bitte löschen.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Was geschrieben wird</h2>
+    <p>Das Layout entspricht <code>partitions/esp32_partition_16M.csv</code>. Die Adressen werden beim Build aus der erzeugten Partitionstabelle gelesen.</p>
+    <div id="layout"></div>
+    <p class="muted">Falls der Browser nicht funktioniert, kann das zusammengefasste Image auch mit esptool geschrieben werden:</p>
+    <pre id="esptool">esptool --chip esp32s3 write-flash 0x0 EMS-ESP-…-factory.bin</pre>
+  </section>
+
+  <p class="muted">
+    Quellcode: <a id="repo" href="https://github.com/emsesp/EMS-ESP32">EMS-ESP32</a> ·
+    Flasher: <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>
+  </p>
+</main>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const BOARD_NAMES = {
+    s3_16M_P: "ESP32-S3, 16 MB Flash, PSRAM (z. B. BBQKees S3)",
+    s_16M_P: "ESP32, 16 MB Flash, PSRAM (z. B. BBQKees E32 V2)",
+    s_16M: "ESP32, 16 MB Flash (z. B. BBQKees S32 V2)",
+  };
+
+  // GitHub Pages of a fork: https://<owner>.github.io/<repo>/ links back to the repository
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/);
+  const repoName = location.pathname.split("/").filter(Boolean)[0];
+  if (m && repoName) {
+    $("repo").href = `https://github.com/${m[1]}/${repoName}`;
+    $("repo").textContent = `${m[1]}/${repoName}`;
+  }
+
+  try {
+    const res = await fetch("firmware.json", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const info = await res.json();
+
+    $("version").textContent = info.version;
+    $("recovery").textContent = info.recovery || "–";
+    $("commit").textContent = info.commit ? info.commit.slice(0, 10) : "–";
+
+    $("boards").innerHTML = info.boards.map((b) => `
+      <div class="board">
+        <p><strong>${esc(BOARD_NAMES[b.board] || b.board)}</strong><br>
+          <span class="muted">Build <code>${esc(b.board)}</code> · Chip ${esc(b.chip)}</span></p>
+        <esp-web-install-button manifest="${esc(b.manifest)}">
+          <button slot="activate">Installieren</button>
+          <span slot="unsupported" class="error">Dieser Browser unterstützt kein Web Serial. Bitte Chrome, Edge oder Opera am Desktop verwenden.</span>
+          <span slot="not-allowed" class="error">Web Serial braucht HTTPS. Bitte die Seite über https:// öffnen.</span>
+        </esp-web-install-button>
+        <p class="muted" style="margin-top:10px">
+          Download: <a href="${esc(b.factory)}" download>komplettes Image (ab 0x0)</a> ·
+          <a href="${esc(b.board)}/firmware.bin" download>nur EMS-ESP (für Update über die Weboberfläche)</a>
+        </p>
+      </div>`).join("");
+
+    $("layout").innerHTML = info.boards.map((b) => `
+      ${info.boards.length > 1 ? `<p><strong>${esc(b.board)}</strong></p>` : ""}
+      <table>
+        <thead><tr><th>Adresse</th><th>Datei</th><th>Inhalt</th></tr></thead>
+        <tbody>${b.parts.map((p) => `<tr><td><code>${esc(p.offset)}</code></td><td><code>${esc(p.file.split("/").pop())}</code></td><td>${esc(describe(p.file))}</td></tr>`).join("")}</tbody>
+      </table>`).join("");
+
+    const first = info.boards[0];
+    if (first) {
+      const chip = first.chip.toLowerCase().replace("-", "");
+      $("esptool").textContent = `esptool --chip ${chip} write-flash 0x0 ${first.factory.split("/").pop()}`;
+    }
+  } catch (e) {
+    $("boards").innerHTML = `<p class="error">firmware.json konnte nicht geladen werden (${esc(e.message)}).</p>`;
+    $("version").textContent = "–";
+  }
+
+  function describe(file) {
+    const name = file.split("/").pop();
+    return {
+      "bootloader.bin": "Bootloader",
+      "partitions.bin": "Partitionstabelle",
+      "otadata.bin": "OTA-Daten: startet app0",
+      "recovery.bin": "EMS-ESP Recovery (Partition boot)",
+      "firmware.bin": "EMS-ESP (Partition app0)",
+    }[name] || "";
+  }
+</script>
+</body>
+</html>
