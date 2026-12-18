@@ -1,0 +1,128 @@
+name: 'Build web flasher (GitHub Pages)'
+
+# Builds EMS-ESP and the EMS-ESP Recovery for the ESP32-S3 and publishes a web flasher
+# (ESP Web Tools) to GitHub Pages. The page is in webflasher/, the files are assembled by
+# scripts/webflasher_build.py.
+#
+# One-time setup in the repository: Settings > Pages > Build and deployment > Source: "GitHub Actions".
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'dev'
+    paths:
+      - 'src/emsesp_version.h'
+      - 'recovery/recovery_version.h'
+      - 'webflasher/**'
+      - 'scripts/webflasher_build.py'
+      - '.github/workflows/webflasher.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build firmware and page
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "latest"
+          enable-cache: false
+
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: ${{ runner.os }}-pio-webflasher-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-webflasher-
+            ${{ runner.os }}-pio-
+
+      - name: Install pioarduino
+        run: uv pip install --system pioarduino==6.2.0 cryptography
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: interface/package.json
+
+      - name: Install Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Cache pnpm store
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('interface/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Build webUI
+        env:
+          CI: true
+        working-directory: interface
+        run: |
+          pnpm install
+          pnpm build-webUI
+
+      # the recovery builds its own WebUI (recovery/WWWData.h) in a pre script
+      - name: Build EMS-ESP and the recovery for the ESP32-S3
+        run: platformio run -e s3_16M_P -e recovery_s3_16M_P
+
+      - name: Assemble the web flasher
+        env:
+          ESP_WEB_TOOLS_VERSION: '10.5.2'
+        run: |
+          version=$(grep -E '^#define EMSESP_APP_VERSION' src/emsesp_version.h | awk -F'"' '{print $2}')
+          recovery=$(grep -E '^#define RECOVERY_VERSION' recovery/recovery_version.h | awk -F'"' '{print $2}')
+          mkdir -p _site
+          cp webflasher/* _site/
+          python3 scripts/webflasher_build.py --out _site \
+            --version "$version" --recovery-version "$recovery" --commit "$GITHUB_SHA" \
+            --board s3_16M_P:ESP32-S3:.pio/build/s3_16M_P:.pio/build/recovery_s3_16M_P
+          # ESP Web Tools, served from the page itself instead of a CDN
+          npm pack "esp-web-tools@${ESP_WEB_TOOLS_VERSION}" --pack-destination "$RUNNER_TEMP"
+          tar xzf "$RUNNER_TEMP/esp-web-tools-${ESP_WEB_TOOLS_VERSION}.tgz" -C "$RUNNER_TEMP"
+          cp -r "$RUNNER_TEMP/package/dist/web" _site/esp-web-tools
+          touch _site/.nojekyll
+          ls -laR _site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
